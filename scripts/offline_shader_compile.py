@@ -45,8 +45,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STUBS = ROOT / "shader_stubs"
 WINDOWS_KITS = Path("/mnt/c/Program Files (x86)/Windows Kits/10/bin")
-UNITY_VERSION = "60003"
+DEFAULT_UNITY_VERSION = "60003"
 SOURCE_SUFFIXES = (".shader", ".hlsl")
+
+
+def project_unity_version(root: Path) -> str:
+    try:
+        settings = (root / "ProjectSettings" / "ProjectVersion.txt").read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        return DEFAULT_UNITY_VERSION
+    match = re.search(r"(?m)^[ \t]*m_EditorVersion:[ \t]*(\d+)\.(\d+)\.\d+[a-zA-Z0-9]*[ \t]*$", settings)
+    return "".join(match.groups()) if match else DEFAULT_UNITY_VERSION
 
 
 def default_unity_root() -> Path:
@@ -390,9 +399,10 @@ def compiler_kind(compiler: Path) -> str:
     return "fxc" if compiler.name.lower().startswith("fxc") else "dxc"
 
 
-def build_command(job: Job, compiler: Path, mapper: PathMapper, include_dirs: list[Path], out: Path) -> list[str]:
+def build_command(job: Job, compiler: Path, mapper: PathMapper, include_dirs: list[Path], out: Path,
+                  unity_version: str = DEFAULT_UNITY_VERSION) -> list[str]:
     kind = compiler_kind(compiler)
-    defines = ["SHADER_API_D3D11", f"UNITY_VERSION={UNITY_VERSION}", f"SHADER_TARGET={job.target}",
+    defines = ["SHADER_API_D3D11", f"UNITY_VERSION={unity_version}", f"SHADER_TARGET={job.target}",
                "SHADER_STAGE_VERTEX" if job.stage == "vertex" else "SHADER_STAGE_FRAGMENT",
                *job.keywords]
     dirs = [*job.include_dirs, *include_dirs]
@@ -444,8 +454,9 @@ def run_compiler(cmd: list[str]) -> subprocess.CompletedProcess:
 WSL_LAUNCH_ERROR_RE = re.compile(r"UtilAcceptVsock|accept4 failed|WSL ERROR:|WSLInterop", re.I)
 
 
-def run_job(job: Job, compiler: Path, mapper: PathMapper, include_dirs: list[Path], out: Path):
-    cmd = build_command(job, compiler, mapper, include_dirs, out)
+def run_job(job: Job, compiler: Path, mapper: PathMapper, include_dirs: list[Path], out: Path,
+            unity_version: str = DEFAULT_UNITY_VERSION):
+    cmd = build_command(job, compiler, mapper, include_dirs, out, unity_version)
     last_code, last_text = 1, ""
     for attempt in range(3):
         try:
@@ -528,6 +539,7 @@ def main(argv=None) -> int:
         requested = list(all_files)
         candidates = all_files
 
+    unity_version = project_unity_version(unity_root)
     roots = include_roots(unity_root)
     shaders = [p for p in candidates if p.suffix == ".shader"]
     includes_of = {s: transitive_includes(s, [s.parent, *roots]) for s in shaders}
@@ -567,7 +579,7 @@ def main(argv=None) -> int:
             job.unit_path = tmp_path / f"unit_{index}.hlsl"
             job.unit_path.write_text(job.unit_text, encoding="utf-8")
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = [pool.submit(run_job, job, compiler, mapper, roots, tmp_path / f"unit_{i}.bin")
+            futures = [pool.submit(run_job, job, compiler, mapper, roots, tmp_path / f"unit_{i}.bin", unity_version)
                        for i, job in enumerate(jobs)]
             for future in futures:
                 job, code, output = future.result()

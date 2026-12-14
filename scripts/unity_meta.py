@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -187,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check and generate Unity .meta files offline.")
     parser.add_argument("--assets", type=Path, default=None,
                         help="Path to the Unity Assets directory (default: ./Assets or ./unity/Assets)")
+    parser.add_argument("--json", action="store_true", help="Report missing, orphaned, and fixed paths as JSON")
     parser.add_argument("--fix", action="store_true",
                         help="Write missing .meta files using deterministic GUIDs")
     parser.add_argument("--namespace", default="unity-offline-check",
@@ -203,6 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     root = assets_dir.parent
     ignored = set(DEFAULT_IGNORED) | {item.strip("/") for item in args.ignore if item.strip("/")}
     missing, orphans = scan(assets_dir, ignored)
+    fixed = []
     if args.fix:
         orphan_names = {p.as_posix().casefold() for p in orphans}
         still_missing = []
@@ -217,8 +220,18 @@ def main(argv: list[str] | None = None) -> int:
             except FileExistsError:
                 still_missing.append(path)
                 continue
-            print(f"wrote {_display(path, root)}.meta")
+            if args.json:
+                fixed.append(_display(meta, root))
+            else:
+                print(f"wrote {_display(path, root)}.meta")
         missing = still_missing
+    if args.json:
+        print(json.dumps({
+            "missing": [_display(path, root) for path in missing],
+            "orphans": [_display(path, root) for path in orphans],
+            "fixed": fixed,
+        }))
+        return int(bool(missing or orphans))
     for path in missing:
         print(f"missing .meta: {_display(path, root)}")
     for path in orphans:

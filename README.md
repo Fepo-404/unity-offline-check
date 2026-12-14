@@ -95,6 +95,7 @@ The action runs the same scripts as the CLI, so the [requirements](#requirements
 - `--image-tag TAG`: Override the GameCI `unityci/editor` Docker image tag (default: `ubuntu-6000.3.28f1-base-3`).
 - `UNITY_SHADER_COMPILER`: Explicit path to `dxc` or `fxc` (or `none` to skip).
 - `--assets-subdir`: Subdirectory under `--project` to scan for shaders (default: `Assets`).
+- `meta --json`: Print paths in a JSON object. `missing` lists assets without metadata, `orphans` lists metadata without assets, and `fixed` lists the metadata files written by `--fix`. The command exits with status 1 if any issues remain.
 - `--namespace`: Prefix used when hashing deterministic `.meta` GUIDs (default: `unity-offline-check`).
 
 ---
